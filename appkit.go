@@ -1,0 +1,388 @@
+// Package appkit:
+//
+//	func main() { appkit.Main(newApp) } // .env, server, clean stop, "seed"
+//	kit, err := appkit.New(appkit.Config{Name: "My shop", Welcome: "/shop"})
+//	kit.Router.GET("/hello", kit.Auth.RequireAuth(), hello)
+//	err = kit.Start(files) // daily backup and jobs, files: fileapi.New(...)
+//
+// Custom: Config{Roles: roles, OnDelete: deleteData, BeforeRoutes: mountAudit}, .env: DATABASE_URL S3_ENDPOINT SMTP_HOST ALERT_EMAIL BACKUP_DIR PHONE_LOGIN HUMAN_CHECK
+package appkit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	authapi "github.com/SORNISITH/auth-api"
+	"github.com/SORNISITH/auth-api/database/sqlstore"
+	"github.com/SORNISITH/auth-api/notify"
+	authperm "github.com/SORNISITH/auth-perm"
+	authpermui "github.com/SORNISITH/auth-perm-ui"
+	authui "github.com/SORNISITH/auth-ui"
+	backupapi "github.com/SORNISITH/backup-api"
+	dbconnector "github.com/SORNISITH/db-connector"
+	errorui "github.com/SORNISITH/error-ui"
+	fileapi "github.com/SORNISITH/file-api"
+	guardapi "github.com/SORNISITH/guard-api"
+	jobapi "github.com/SORNISITH/job-api"
+	mailapi "github.com/SORNISITH/mail-api"
+	phoneapi "github.com/SORNISITH/phone-api"
+	telegramapi "github.com/SORNISITH/telegram-api"
+	"github.com/gin-gonic/gin"
+)
+
+// Config [Public]: what is different in every app; passwords and addresses come from .env.
+type Config struct {
+	Name         string                                             // "My app" (default), APP_NAME in .env wins
+	Welcome      string                                             // "/shop", the page after sign-in
+	Roles        []authperm.Role                                    // more roles than authperm.StandardRoles()
+	Uploads      []string                                           // []string{"/api/files"} (default), routes for big files
+	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
+	OnDelete     func(ctx context.Context, user authapi.User) error // delete the data of a user
+	OnLogin      func(c *gin.Context, user authapi.User)
+	BeforeRoutes func(kit *Kit) error // middleware for all routes after the login pages
+}
+
+// Kit [Public]: the connected modules.
+type Kit struct {
+	Name    string
+	DataDir string // "./data", DATA_DIR
+	URL     string // "https://shop.example.com", PUBLIC_BASE_URL
+	Key     []byte // SESSION_KEY
+	Router  *gin.Engine
+	DB      *dbconnector.Connector
+	Auth    *authapi.Module
+	Perms   *authperm.Module
+	Guard   *guardapi.Module
+	Jobs    *jobapi.Module
+	Mail    *mailapi.Module
+	Store   fileapi.Store // S3 with S3_ENDPOINT, else {DataDir}/uploads
+	dsn     string
+	backup  *backupapi.Module
+	bot     *telegramapi.Module
+}
+
+// App [Interface]: a finished app; a struct with an embedded *Kit has it.
+type App interface {
+	Handler() http.Handler
+	Close(ctx context.Context) error
+}
+
+// Main [Public]: runs an app until Ctrl+C; "app seed" calls Seed(ctx) and stops.
+func Main[A App](open func() (A, error)) {
+	if err := LoadEnv(".env"); err != nil {
+		log.Fatalf("read .env: %v", err)
+	}
+	app, err := open()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "seed" {
+		err := errors.New("this app has no examples")
+		if s, ok := any(app).(interface{ Seed(context.Context) error }); ok {
+			err = s.Seed(context.Background())
+		}
+		if err = errors.Join(err, app.Close(context.Background())); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	listen := EnvOr("LISTEN", "127.0.0.1:8080")
+	server := &http.Server{Addr: listen, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute}
+	stopped, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+	log.Printf("listening on %s", listen)
+	select {
+	case err = <-failed:
+	case <-stopped.Done():
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	defer cancel()
+	if err = errors.Join(err, server.Shutdown(ctx), app.Close(ctx)); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// New [Public]: reads the environment and connects database, email, login, roles and storage.
+func New(config Config) (*Kit, error) {
+	if config.Name == "" {
+		config.Name = "My app"
+	}
+	if config.Uploads == nil {
+		config.Uploads = []string{"/api/files"}
+	}
+	auth, err := authapi.ConfigFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("%w (see .env.example)", err)
+	}
+	if auth.PublicBaseURL == "" {
+		auth.PublicBaseURL = "http://localhost:8080"
+	}
+	k := &Kit{Name: EnvOr("APP_NAME", config.Name), DataDir: EnvOr("DATA_DIR", "./data"), URL: strings.TrimRight(auth.PublicBaseURL, "/"), Key: auth.SessionKey}
+	if k.Mail, err = newMail(k.public()); err != nil {
+		return nil, err
+	}
+	if to := EnvOr("ALERT_EMAIL", ""); to != "" {
+		slog.SetDefault(slog.New(Alerts(slog.NewTextHandler(os.Stderr, nil), func(text string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return k.Mail.Send(ctx, mailapi.Message{To: to, Subject: k.Name + ": error", Text: text})
+		})))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	db := dbconnector.ConfigFromEnv()
+	if db.Dialect == dbconnector.SQLite && db.DSN == "" {
+		db.DSN = filepath.Join(k.DataDir, "app.db")
+	}
+	k.dsn = db.DSN
+	if k.DB, err = dbconnector.Open(ctx, db); err != nil {
+		return nil, fmt.Errorf("database (run: make services): %w", err)
+	}
+	if err := k.connect(ctx, config, auth); err != nil {
+		return nil, errors.Join(err, k.Close(ctx))
+	}
+	return k, nil
+}
+
+// public [Private]: true for an https address.
+func (k *Kit) public() bool { return strings.HasPrefix(k.URL, "https://") }
+
+// connect [Private]: starts the modules and mounts the login pages.
+func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) error {
+	db, dialect := k.DB.DB, string(k.DB.Dialect)
+	if err := k.newRouter(config); err != nil {
+		return err
+	}
+	if err := errorui.New(errorui.Config{Router: k.Router, Brand: k.Name}).Init(); err != nil {
+		return err
+	}
+	if EnvOr("PHONE_LOGIN", "") == "true" {
+		phone, err := k.phone()
+		if err != nil {
+			return err
+		}
+		auth.Providers = append(auth.Providers, phone)
+	}
+	theme := EnvOr("THEME", "light")
+	auth.Router = k.Router
+	auth.Database = sqlstore.New(sqlstore.Config{DB: db, Dialect: sqlstore.Dialect(k.DB.Dialect)})
+	auth.UI = authui.New(authui.Config{Style: authui.Style{Theme: theme, Scale: 1}})
+	auth.ResetNotifier, auth.ConfirmNotifier = authMail{k.Mail}, authMail{k.Mail}
+	auth.EnableAccount, auth.EnablePasskeys = true, true
+	auth.OnDelete, auth.OnLogin = config.OnDelete, config.OnLogin
+	k.Auth = authapi.New(auth)
+	k.Jobs = jobapi.New(jobapi.Config{DB: db, Dialect: dialect})
+	k.Perms = authperm.New(authperm.Config{
+		Router: k.Router, Auth: k.Auth, DB: db, Dialect: k.DB.Dialect, VerifyUsers: true,
+		Roles: append(authperm.StandardRoles(), config.Roles...), DefaultRole: authperm.RoleUser, Admins: auth.AdminEmails, AdminRole: authperm.RoleRoot,
+		UI: authpermui.New(authpermui.Config{Prefix: "/admin/roles", Theme: theme, Scale: 1}),
+	})
+	if err := k.Auth.Init(); err != nil {
+		return err
+	}
+	if config.Welcome != "" {
+		k.Auth.Routes.WelcomePage = config.Welcome
+	}
+	if err := k.createAdmin(ctx, auth.AdminEmails); err != nil {
+		return err
+	}
+	if config.BeforeRoutes != nil {
+		if err := config.BeforeRoutes(k); err != nil {
+			return err
+		}
+	}
+	if err := k.Perms.InitContext(ctx); err != nil {
+		return err
+	}
+	var err error
+	k.Store, err = k.storage(ctx)
+	return err
+}
+
+// Start [Public]: plans the daily backup of the database and the files, and starts the jobs; call it after your own Jobs.Handle and Jobs.Every.
+func (k *Kit) Start(files *fileapi.Module) error {
+	dir := EnvOr("BACKUP_DIR", "")
+	if dir == "" && k.DB.Dialect == dbconnector.SQLite {
+		dir = filepath.Join(k.DataDir, "backups")
+	}
+	if dir != "" {
+		config := backupapi.Config{DB: k.DB.DB, Dialect: string(k.DB.Dialect), DSN: k.dsn, Dir: dir}
+		if disk, ok := k.Store.(fileapi.Disk); ok {
+			config.Files = []string{disk.Dir}
+		} else if files != nil {
+			k.Jobs.Every("backup files", 24*time.Hour, func(ctx context.Context) error {
+				return files.Copy(ctx, filepath.Join(dir, "files", "uploads"), 7*24*time.Hour)
+			})
+		}
+		k.backup = backupapi.New(config)
+		if err := k.backup.Init(); err != nil {
+			return err
+		}
+		k.Jobs.Every("backup", 24*time.Hour, k.backup.Run)
+	}
+	return k.Jobs.Init()
+}
+
+// Handler [Public]: returns the router.
+func (k *Kit) Handler() http.Handler { return k.Router }
+
+// Close [Public]: waits for open work and closes the database.
+func (k *Kit) Close(ctx context.Context) error {
+	var err error
+	if k.Jobs != nil {
+		err = errors.Join(k.Jobs.Close(ctx), k.Auth.Close(ctx))
+	}
+	if k.bot != nil {
+		k.bot.Close()
+	}
+	return errors.Join(err, k.DB.Close())
+}
+
+// newRouter [Private]: creates the router with logs, limits and the health check.
+func (k *Kit) newRouter(config Config) error {
+	k.Router = gin.New()
+	if err := k.Router.SetTrustedProxies(EnvList("TRUSTED_PROXIES")); err != nil {
+		return fmt.Errorf("TRUSTED_PROXIES: %w", err)
+	}
+	k.Router.Use(gin.LoggerWithFormatter(func(p gin.LogFormatterParams) string {
+		// Without the query, it can hold a secret link.
+		path := p.Request.URL.Path
+		for _, secret := range config.Hide {
+			if strings.HasPrefix(path, secret) {
+				path = secret + "..."
+			}
+		}
+		return fmt.Sprintf("%s %d %s %s %s\n", p.TimeStamp.Format(time.RFC3339), p.StatusCode, p.Latency, p.Method, path)
+	}), gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, err any) {
+		slog.Error("panic", "path", c.FullPath(), "error", err, "stack", string(debug.Stack()))
+		c.AbortWithStatus(http.StatusInternalServerError)
+	}))
+	// A page can load many images, and phones share one address.
+	k.Guard = guardapi.New(guardapi.Config{Router: k.Router, DB: k.DB.DB, Dialect: string(k.DB.Dialect), PerMinute: 1500, Burst: 500, HTTPS: k.public(),
+		MaxBody: 1 << 20, Uploads: config.Uploads, BlockAfter: 300, OnBlock: func(_ *gin.Context, key string) { slog.Warn("visitor blocked for 10 minutes", "visitor", key) }})
+	if err := k.Guard.Init(); err != nil {
+		return err
+	}
+	k.Router.Use(k.guardLogin())
+	k.Router.GET("/healthz", func(c *gin.Context) {
+		if err := k.DB.Ping(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"ok": false})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+	return nil
+}
+
+// guardLogin [Private]: limits sign-in and sign-up on all servers together, and stops robots at the sign-up page.
+func (k *Kit) guardLogin() gin.HandlerFunc {
+	limit, human := k.Guard.Shared("login", guardapi.ByIP, 30, 30), guardapi.Human(k.Key)
+	check := EnvOr("HUMAN_CHECK", fmt.Sprint(k.public())) == "true"
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if check && (path == "/register" || path == "/api/register") {
+			human(c)
+		}
+		if !c.IsAborted() && c.Request.Method == http.MethodPost && slices.Contains([]string{"/api/login", "/api/register", "/api/forget"}, path) {
+			limit(c)
+		}
+	}
+}
+
+// phone [Private]: login with a phone number, by the Telegram bot (free) and paid codes.
+func (k *Kit) phone() (*phoneapi.Module, error) {
+	db, dialect := k.DB.DB, string(k.DB.Dialect)
+	config := phoneapi.Config{Router: k.Router, DB: db, Dialect: dialect, Name: k.Name, Country: EnvOr("PHONE_COUNTRY", "855")}
+	if token := EnvOr("TELEGRAM_BOT_TOKEN", ""); token != "" {
+		k.bot = telegramapi.New(telegramapi.Config{Token: token, DB: db, Dialect: dialect})
+		config.Bot = k.bot
+	}
+	if token := EnvOr("TELEGRAM_GATEWAY_TOKEN", ""); token != "" {
+		config.Senders = append(config.Senders, phoneapi.Gateway(token))
+	}
+	if token := EnvOr("WHATSAPP_TOKEN", ""); token != "" {
+		config.Senders = append(config.Senders, phoneapi.WhatsApp(phoneapi.WhatsAppConfig{Token: token, PhoneID: EnvOr("WHATSAPP_PHONE_ID", ""), Template: EnvOr("WHATSAPP_TEMPLATE", ""), Lang: EnvOr("WHATSAPP_LANG", "")}))
+	}
+	phone := phoneapi.New(config)
+	if err := phone.Init(); err != nil {
+		return nil, err
+	}
+	if k.bot != nil {
+		return phone, k.bot.Init()
+	}
+	return phone, nil
+}
+
+// createAdmin [Private]: creates the first admin account from ADMIN_PASSWORD.
+func (k *Kit) createAdmin(ctx context.Context, admins []string) error {
+	password := os.Getenv("ADMIN_PASSWORD")
+	if len(admins) == 0 || password == "" {
+		return nil
+	}
+	_, err := k.Auth.Database.FindUserByEmail(ctx, strings.ToLower(admins[0]))
+	if errors.Is(err, authapi.ErrUserNotFound) {
+		_, err = k.Auth.AdminCreateUser(ctx, admins[0], "admin", password)
+	}
+	if err != nil {
+		return fmt.Errorf("create the admin account: %w", err)
+	}
+	return nil
+}
+
+// storage [Private]: MinIO or S3 with S3_ENDPOINT, else a folder.
+func (k *Kit) storage(ctx context.Context) (fileapi.Store, error) {
+	if os.Getenv("S3_ENDPOINT") == "" {
+		return fileapi.Disk{Dir: filepath.Join(k.DataDir, "uploads")}, nil
+	}
+	s3 := fileapi.S3FromEnv()
+	if err := s3.Check(); err != nil {
+		return nil, err
+	}
+	if os.Getenv("S3_CREATE_BUCKET") == "true" {
+		if err := s3.CreateBucket(ctx); err != nil {
+			return nil, fmt.Errorf("storage (run: make services): %w", err)
+		}
+	}
+	return s3, nil
+}
+
+// newMail [Private]: creates the email sender; without SMTP_HOST emails only go to the log.
+func newMail(public bool) (*mailapi.Module, error) {
+	config := mailapi.ConfigFromEnv()
+	if config.Host == "" {
+		if public {
+			return nil, errors.New("SMTP_HOST is required for a public https address: sign-up sends a confirm link")
+		}
+		config.Sender = mailapi.LogSender{}
+	}
+	mail := mailapi.New(config)
+	return mail, mail.Init()
+}
+
+// authMail [Private]: sends the emails of auth-api.
+type authMail struct{ mail *mailapi.Module }
+
+// SendPasswordReset [Public]: sends the reset link.
+func (m authMail) SendPasswordReset(ctx context.Context, msg authapi.PasswordResetMessage) error {
+	return m.mail.Send(ctx, mailapi.Message{To: msg.Email, Subject: "Reset your password", Text: notify.ResetText(msg)})
+}
+
+// SendEmailConfirm [Public]: sends the confirm link.
+func (m authMail) SendEmailConfirm(ctx context.Context, msg authapi.EmailConfirmMessage) error {
+	return m.mail.Send(ctx, mailapi.Message{To: msg.Email, Subject: "Confirm your email", Text: notify.ConfirmText(msg)})
+}

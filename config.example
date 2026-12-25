@@ -1,0 +1,40 @@
+# Copy to .env
+
+APP_NAME=My app
+# 32+ random characters: openssl rand -hex 32
+SESSION_KEY=
+# First email gets an account with ADMIN_PASSWORD on the first start
+ADMIN_EMAILS=
+ADMIN_PASSWORD=
+
+# Online only: your domain, without https://
+DOMAIN=
+# On your computer, with localhost and not 127.0.0.1 (passkeys need a name):
+PUBLIC_BASE_URL=http://localhost:8080
+
+# Email. Empty on your computer: emails and links are written to the log. Required online.
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=
+# Gets an email when the app has an error, at most one each 10 minutes
+ALERT_EMAIL=
+
+TELEGRAM_BOT_TOKEN=
+# Login with a phone number: true = on. Free with your own Telegram bot (TELEGRAM_BOT_TOKEN from @BotFather).
+PHONE_LOGIN=
+# Numbers without a country code get this one
+PHONE_COUNTRY=855
+# Paid codes, off when empty
+TELEGRAM_GATEWAY_TOKEN=
+WHATSAPP_TOKEN=
+WHATSAPP_PHONE_ID=
+WHATSAPP_TEMPLATE=
+WHATSAPP_LANG=
+# The browser solves a small task before sign-up; empty = on when the app is online
+HUMAN_CHECK=
+# Database: SQLite in DATA_DIR when empty, or postgres://user:password@host:5432/name
+DATABASE_URL=
+# light, dark, navy, slate, green, red, classic, flat, mono
+THEME=light
