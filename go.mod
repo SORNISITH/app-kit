@@ -27,14 +27,14 @@ replace github.com/SORNISITH/job-api => ../job-api
 replace github.com/SORNISITH/mail-api => ../mail-api
 
 require (
-	github.com/SORNISITH/auth-api v0.4.1
+	github.com/SORNISITH/auth-api v0.5.0
 	github.com/SORNISITH/auth-perm v0.4.0
 	github.com/SORNISITH/auth-perm-ui v0.3.1
 	github.com/SORNISITH/auth-ui v0.4.1
 	github.com/SORNISITH/backup-api v0.2.0
 	github.com/SORNISITH/db-connector v0.2.0
 	github.com/SORNISITH/error-ui v0.4.0
-	github.com/SORNISITH/file-api v0.4.0
+	github.com/SORNISITH/file-api v0.5.0
 	github.com/SORNISITH/guard-api v0.3.0
 	github.com/SORNISITH/job-api v0.1.0
 	github.com/SORNISITH/mail-api v0.3.0

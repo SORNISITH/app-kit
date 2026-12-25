@@ -214,8 +214,8 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	return err
 }
 
-// Start [Public]: plans the daily backup of the database and the files, and starts the jobs; call it after your own Jobs.Handle and Jobs.Every.
-func (k *Kit) Start(files *fileapi.Module) error {
+// Start [Public]: plans the daily backup of the database and the files, and starts the jobs; call it after your own Jobs.Handle and Jobs.Every. more = IDs of files that other modules saved in the Store.
+func (k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]string, error)) error {
 	dir := EnvOr("BACKUP_DIR", "")
 	if dir == "" && k.DB.Dialect == dbconnector.SQLite {
 		dir = filepath.Join(k.DataDir, "backups")
@@ -226,7 +226,15 @@ func (k *Kit) Start(files *fileapi.Module) error {
 			config.Files = []string{disk.Dir}
 		} else if files != nil {
 			k.Jobs.Every("backup files", 24*time.Hour, func(ctx context.Context) error {
-				return files.Copy(ctx, filepath.Join(dir, "files", "uploads"), 7*24*time.Hour)
+				var ids []string
+				for _, list := range more {
+					found, err := list(ctx)
+					if err != nil {
+						return err
+					}
+					ids = append(ids, found...)
+				}
+				return files.Copy(ctx, filepath.Join(dir, "files", "uploads"), 7*24*time.Hour, ids...)
 			})
 		}
 		k.backup = backupapi.New(config)

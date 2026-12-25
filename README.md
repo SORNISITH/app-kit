@@ -39,13 +39,13 @@ func (a *app) Seed(ctx context.Context) error { return addExamples(ctx, a.DB.DB)
 
 files := fileapi.New(fileapi.Config{Router: kit.Router, Auth: kit.Auth, DB: kit.DB.DB, Dialect: string(kit.DB.Dialect), Store: kit.Store})
 err = files.Init()
-err = kit.Start(files) // the images go into the daily backup
+err = kit.Start(files) // the images go into the daily backup; kit.Start(files, ids) also files of other modules
 ```
 
 ## API
 
 - `appkit.Main(newApp)`: `.env`, server, clean stop, `seed`
-- `appkit.New(config Config) (*Kit, error)`, `(k *Kit) Start(files *fileapi.Module) error`, `Handler() http.Handler`, `Close(ctx) error`
+- `appkit.New(config Config) (*Kit, error)`, `(k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]string, error)) error`, `Handler() http.Handler`, `Close(ctx) error`
 - `appkit.Kit`: `Name`, `DataDir`, `URL`, `Key`, `Router`, `DB`, `Auth`, `Perms`, `Guard`, `Jobs`, `Mail`, `Store`
 - `appkit.EnvOr(name, fallback) string`, `EnvList(name) []string`, `LoadEnv(path) error`, `Alerts(handler, send) slog.Handler`
 
