@@ -51,6 +51,7 @@ type Config struct {
 	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
 	OnDelete     func(ctx context.Context, user authapi.User) error // delete the data of a user
 	OnLogin      func(c *gin.Context, user authapi.User)
+	BeforeLogin  func(kit *Kit) error // middleware for all pages, like themeui; only Router and DB are ready
 	BeforeRoutes func(kit *Kit) error // middleware for all routes after the login pages
 }
 
@@ -174,6 +175,11 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	db, dialect := k.DB.DB, string(k.DB.Dialect)
 	if err := k.newRouter(config); err != nil {
 		return err
+	}
+	if config.BeforeLogin != nil {
+		if err := config.BeforeLogin(k); err != nil {
+			return err
+		}
 	}
 	if err := errorui.New(errorui.Config{Router: k.Router, Brand: k.Name}).Init(); err != nil {
 		return err
