@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -133,6 +134,7 @@ func New(config Config) (*Kit, error) {
 	if config.Uploads == nil {
 		config.Uploads = []string{"/api/files"}
 	}
+	fixBotName("")
 	auth, err := authapi.ConfigFromEnv()
 	if err != nil {
 		return nil, fmt.Errorf("%w (see .env.example)", err)
@@ -414,6 +416,24 @@ func (k *Kit) storage(ctx context.Context) (fileapi.Store, error) {
 		}
 	}
 	return s3, nil
+}
+
+var botName = regexp.MustCompile(`^@?[A-Za-z][A-Za-z0-9_]{4,31}$`)
+
+// fixBotName [Private]: asks Telegram for the username of the bot when TELEGRAM_BOT_USERNAME cannot be one, like "My shop"; without an answer there is no Telegram button.
+func fixBotName(api string) {
+	const setting = "TELEGRAM_BOT_USERNAME"
+	name, token := EnvOr(setting, ""), EnvOr("TELEGRAM_BOT_TOKEN", "")
+	if name == "" || token == "" || botName.MatchString(name) {
+		return
+	}
+	real, err := telegramapi.New(telegramapi.Config{Token: token, API: api}).Name(context.Background())
+	if err != nil {
+		slog.Error(setting+" is not a username, no Telegram button", "error", err)
+	} else {
+		slog.Warn(setting+" is not a username, write the right one in .env", "username", real)
+	}
+	_ = os.Setenv(setting, real)
 }
 
 // newMail [Private]: creates the email sender; without SMTP_HOST emails only go to the log.

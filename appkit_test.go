@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -148,4 +149,24 @@ func TestAlertsSendOneEmail(t *testing.T) {
 	if len(sent) != 2 || !strings.Contains(all, "disk full") || !strings.Contains(all, "last email: 2") {
 		t.Fatal(sent)
 	}
+}
+
+func TestBotName(t *testing.T) {
+	answer := `{"ok":true,"result":{"username":"my_shop_bot"}}`
+	telegram := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer telegram.Close()
+	t.Setenv("TELEGRAM_BOT_TOKEN", "1:x")
+	check := func(name, want string) {
+		t.Helper()
+		t.Setenv("TELEGRAM_BOT_USERNAME", name)
+		if fixBotName(telegram.URL); os.Getenv("TELEGRAM_BOT_USERNAME") != want {
+			t.Errorf("%q gives %q, want %q", name, os.Getenv("TELEGRAM_BOT_USERNAME"), want)
+		}
+	}
+	check("My shop", "my_shop_bot")
+	check("my-shop", "my_shop_bot")
+	check("@other_bot", "@other_bot")
+	check("", "")
+	answer = `{"ok":false,"error_code":401,"description":"Unauthorized"}`
+	check("My shop", "")
 }

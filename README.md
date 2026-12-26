@@ -67,6 +67,7 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 | `BACKUP_DIR` | daily copy of database and images, newest 7 | `backups` in `DATA_DIR` with SQLite, else off |
 | `PHONE_LOGIN` `PHONE_COUNTRY` | `true` = login by phone number / country code | off / `855` |
 | `TELEGRAM_BOT_TOKEN` | free login by phone, see `phone-api` | off |
+| `TELEGRAM_BOT_USERNAME` | with the token: Telegram login button, `my_shop_bot`; a name that cannot be right is looked up at Telegram | off |
 | `TELEGRAM_GATEWAY_TOKEN` `WHATSAPP_TOKEN` `WHATSAPP_PHONE_ID` `WHATSAPP_TEMPLATE` `WHATSAPP_LANG` | paid codes | off |
 | `HUMAN_CHECK` | the browser solves a small task before sign-up | `true` with `https` |
 | `TRUSTED_PROXIES` | addresses of your proxy | none |
