@@ -34,7 +34,7 @@ require (
 	github.com/SORNISITH/backup-api v0.2.1
 	github.com/SORNISITH/db-connector v0.2.0
 	github.com/SORNISITH/error-ui v0.4.0
-	github.com/SORNISITH/file-api v0.6.0
+	github.com/SORNISITH/file-api v0.6.1
 	github.com/SORNISITH/guard-api v0.3.1
 	github.com/SORNISITH/job-api v0.1.0
 	github.com/SORNISITH/mail-api v0.3.0
