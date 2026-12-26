@@ -72,6 +72,7 @@ type Kit struct {
 	dsn     string
 	backup  *backupapi.Module
 	bot     *telegramapi.Module
+	phone   *phoneapi.Module
 }
 
 // App [Interface]: a finished app; a struct with an embedded *Kit has it.
@@ -185,9 +186,12 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 		return err
 	}
 	if EnvOr("PHONE_LOGIN", "") == "true" {
-		phone, err := k.phone()
+		phone, err := k.Phone()
 		if err != nil {
 			return err
+		}
+		if phone == nil {
+			return errors.New("PHONE_LOGIN needs TELEGRAM_BOT_TOKEN, TELEGRAM_GATEWAY_TOKEN or WHATSAPP_TOKEN")
 		}
 		auth.Providers = append(auth.Providers, phone)
 	}
@@ -325,13 +329,19 @@ func (k *Kit) guardLogin() gin.HandlerFunc {
 	}
 }
 
-// phone [Private]: login with a phone number, by the Telegram bot (free) and paid codes.
-func (k *Kit) phone() (*phoneapi.Module, error) {
+// Phone [Public]: codes for phone numbers, by the Telegram bot (free) and paid; nil without a bot or token; call it before Start.
+func (k *Kit) Phone() (*phoneapi.Module, error) {
+	if k.phone != nil {
+		return k.phone, nil
+	}
 	db, dialect := k.DB.DB, string(k.DB.Dialect)
 	config := phoneapi.Config{Router: k.Router, DB: db, Dialect: dialect, Name: k.Name, Country: EnvOr("PHONE_COUNTRY", "855")}
-	if token := EnvOr("TELEGRAM_BOT_TOKEN", ""); token != "" {
-		k.bot = telegramapi.New(telegramapi.Config{Token: token, DB: db, Dialect: dialect})
-		config.Bot = k.bot
+	bot, err := k.Bot()
+	if err != nil {
+		return nil, err
+	}
+	if bot != nil {
+		config.Bot = bot
 	}
 	if token := EnvOr("TELEGRAM_GATEWAY_TOKEN", ""); token != "" {
 		config.Senders = append(config.Senders, phoneapi.Gateway(token))
@@ -339,14 +349,25 @@ func (k *Kit) phone() (*phoneapi.Module, error) {
 	if token := EnvOr("WHATSAPP_TOKEN", ""); token != "" {
 		config.Senders = append(config.Senders, phoneapi.WhatsApp(phoneapi.WhatsAppConfig{Token: token, PhoneID: EnvOr("WHATSAPP_PHONE_ID", ""), Template: EnvOr("WHATSAPP_TEMPLATE", ""), Lang: EnvOr("WHATSAPP_LANG", "")}))
 	}
-	phone := phoneapi.New(config)
-	if err := phone.Init(); err != nil {
+	if config.Bot == nil && len(config.Senders) == 0 {
+		return nil, nil
+	}
+	k.phone = phoneapi.New(config)
+	return k.phone, k.phone.Init()
+}
+
+// Bot [Public]: returns the one Telegram bot of the app for login and messages, nil without TELEGRAM_BOT_TOKEN; call it before Start.
+func (k *Kit) Bot() (*telegramapi.Module, error) {
+	token := EnvOr("TELEGRAM_BOT_TOKEN", "")
+	if k.bot != nil || token == "" {
+		return k.bot, nil
+	}
+	bot := telegramapi.New(telegramapi.Config{Token: token, DB: k.DB.DB, Dialect: string(k.DB.Dialect)})
+	if err := bot.Init(); err != nil {
 		return nil, err
 	}
-	if k.bot != nil {
-		return phone, k.bot.Init()
-	}
-	return phone, nil
+	k.bot = bot
+	return bot, nil
 }
 
 // createAdmin [Private]: creates the first admin account from ADMIN_PASSWORD.
