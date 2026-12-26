@@ -59,7 +59,7 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 | --- | --- | --- |
 | `SESSION_KEY` | 32+ random characters | required |
 | `APP_NAME` `LISTEN` `DATA_DIR` `THEME` | name, address, folder, login pages | `Config.Name`, `127.0.0.1:8080`, `./data`, `light` |
-| `PUBLIC_BASE_URL` | address of the app | required online |
+| `PUBLIC_BASE_URL` | address of the app; `127.0.0.1` goes to `localhost` when it is set so, and back | required online |
 | `DATABASE_URL` | PostgreSQL or MySQL | SQLite in `DATA_DIR` |
 | `S3_*` | image storage | folder in `DATA_DIR` |
 | `ADMIN_EMAILS` `ADMIN_PASSWORD` | owner account | none |

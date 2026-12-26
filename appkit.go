@@ -311,7 +311,20 @@ func (k *Kit) newRouter(config Config) error {
 		}
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
+	k.Router.Use(k.oneAddress())
 	return nil
+}
+
+// oneAddress [Private]: sends 127.0.0.1 to localhost, or back, as in PUBLIC_BASE_URL; sign-in works on one address only.
+func (k *Kit) oneAddress() gin.HandlerFunc {
+	_, host, _ := strings.Cut(k.URL, "://")
+	other := strings.NewReplacer("127.0.0.1", "localhost", "localhost", "127.0.0.1").Replace(host)
+	return func(c *gin.Context) {
+		if other != host && c.Request.Host == other && c.Request.Method == http.MethodGet {
+			c.Redirect(http.StatusFound, k.URL+c.Request.URL.RequestURI())
+			c.Abort()
+		}
+	}
 }
 
 // guardLogin [Private]: limits sign-in and sign-up on all servers together, and stops robots at the sign-up page.
