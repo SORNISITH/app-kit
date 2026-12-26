@@ -79,7 +79,7 @@ type App interface {
 	Close(ctx context.Context) error
 }
 
-// Main [Public]: runs an app until Ctrl+C; "app seed" calls Seed(ctx) and stops.
+// Main [Public]: runs an app until Ctrl+C; "app seed" calls Seed(ctx), "app import x" calls Command(ctx, args), then it stops.
 func Main[A App](open func() (A, error)) {
 	if err := LoadEnv(".env"); err != nil {
 		log.Fatalf("read .env: %v", err)
@@ -88,10 +88,17 @@ func Main[A App](open func() (A, error)) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if len(os.Args) > 1 && os.Args[1] == "seed" {
+	commander, ok := any(app).(interface {
+		Command(ctx context.Context, args []string) error
+	})
+	if seed := len(os.Args) > 1 && os.Args[1] == "seed"; seed || ok && len(os.Args) > 1 {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
 		err := errors.New("this app has no examples")
-		if s, ok := any(app).(interface{ Seed(context.Context) error }); ok {
-			err = s.Seed(context.Background())
+		if s, ok := any(app).(interface{ Seed(context.Context) error }); ok && seed {
+			err = s.Seed(ctx)
+		} else if !seed {
+			err = commander.Command(ctx, os.Args[1:])
 		}
 		if err = errors.Join(err, app.Close(context.Background())); err != nil {
 			log.Fatal(err)
