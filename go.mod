@@ -29,10 +29,10 @@ replace github.com/SORNISITH/mail-api => ../mail-api
 replace github.com/SORNISITH/monitor-api => ../monitor-api
 
 require (
-	github.com/SORNISITH/auth-api v0.6.1
+	github.com/SORNISITH/auth-api v0.7.0
 	github.com/SORNISITH/auth-perm v0.4.2
 	github.com/SORNISITH/auth-perm-ui v0.3.3
-	github.com/SORNISITH/auth-ui v0.4.5
+	github.com/SORNISITH/auth-ui v0.5.0
 	github.com/SORNISITH/backup-api v0.3.1
 	github.com/SORNISITH/db-connector v0.2.0
 	github.com/SORNISITH/error-ui v0.4.1

@@ -27,6 +27,7 @@ func main() { appkit.Main(newApp) }
 | `Welcome` | `string` | page after the login |
 | `Roles` | `[]authperm.Role` | more roles than `authperm.StandardRoles()` |
 | `Scripts` | `[]string` | none; `"https://example.com"` = scripts of this website may run too. Only script files run, no `<script>` with code inside the HTML |
+| `NoSignUp` | `bool` | `false`; `true` = no `/register`, you add accounts on `/admin/roles` |
 | `Monitor` | `bool` | `false`; `true` = errors and slow pages on `/admin/monitor`, for the people of `/admin/roles`; pages after the login pages are measured |
 | `Uploads` | `[]string` | `"/api/files"`, routes for big files |
 | `Settings` | `[]byte` | none; the file `app.config`, from `go:embed` |

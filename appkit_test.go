@@ -86,6 +86,15 @@ func TestKit(t *testing.T) {
 	}
 }
 
+func TestNoSignUp(t *testing.T) {
+	k := open(t, nil, Config{NoSignUp: true})
+	for path, want := range map[string]int{"/login": 200, "/register": 404} {
+		if w := call(k, "GET", path, ""); w.Code != want {
+			t.Error(path, w.Code)
+		}
+	}
+}
+
 func TestOneAddress(t *testing.T) {
 	k := open(t, map[string]string{"PUBLIC_BASE_URL": "http://localhost:8090"}, Config{Name: "Shop", Welcome: "/shop"})
 	for url, want := range map[string]string{

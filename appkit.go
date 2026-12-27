@@ -53,6 +53,7 @@ type Config struct {
 	Roles        []authperm.Role                                    // more roles than authperm.StandardRoles()
 	Uploads      []string                                           // []string{"/api/files"} (default), routes for big files
 	Scripts      []string                                           // []string{"https://example.com"}: other websites whose scripts may run
+	NoSignUp     bool                                               // true: no /register, accounts are made on /admin/roles
 	Monitor      bool                                               // true: errors and slow pages on /admin/monitor, for the people of /admin/roles
 	Settings     []byte                                             // the file app.config, from go:embed
 	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
@@ -239,7 +240,7 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	auth.Database = sqlstore.New(sqlstore.Config{DB: db, Dialect: sqlstore.Dialect(k.DB.Dialect)})
 	auth.UI = authui.New(authui.Config{Style: authui.Style{Theme: theme, Scale: 1}})
 	auth.ResetNotifier, auth.ConfirmNotifier = authMail{k.Mail}, authMail{k.Mail}
-	auth.EnableAccount, auth.EnablePasskeys = true, true
+	auth.EnableAccount, auth.EnablePasskeys, auth.NoSignUp = true, true, config.NoSignUp
 	auth.OnDelete, auth.OnLogin = config.OnDelete, config.OnLogin
 	k.Auth = authapi.New(auth)
 	k.Jobs = jobapi.New(jobapi.Config{DB: db, Dialect: dialect, Timeout: 30 * time.Minute}) // a big backup needs time
@@ -347,6 +348,9 @@ func (k *Kit) newRouter(config Config) error {
 	k.Router.Use(gin.LoggerWithFormatter(func(p gin.LogFormatterParams) string {
 		// Without the query, it can hold a secret link.
 		path := p.Request.URL.Path
+		if path == "/layout-dev/version" && p.StatusCode < 400 {
+			return "" // layout-module-app asks each second
+		}
 		for _, secret := range config.Hide {
 			if strings.HasPrefix(path, secret) {
 				path = secret + "..."
