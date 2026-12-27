@@ -34,6 +34,7 @@ import (
 	authui "github.com/SORNISITH/auth-ui"
 	backupapi "github.com/SORNISITH/backup-api"
 	dbconnector "github.com/SORNISITH/db-connector"
+	devui "github.com/SORNISITH/dev-ui"
 	errorui "github.com/SORNISITH/error-ui"
 	fileapi "github.com/SORNISITH/file-api"
 	guardapi "github.com/SORNISITH/guard-api"
@@ -214,6 +215,10 @@ func (k *Kit) local() bool {
 func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) error {
 	db, dialect := k.DB.DB, string(k.DB.Dialect)
 	if err := k.newRouter(config); err != nil {
+		return err
+	}
+	// first, so that it is on every page; shows only on this computer
+	if err := devui.New(devui.Config{Router: k.Router, Dev: k.local()}).Init(); err != nil {
 		return err
 	}
 	k.Settings = settingsapi.New(settingsapi.Config{Router: k.Router, Built: config.Settings, Dev: k.local()})
