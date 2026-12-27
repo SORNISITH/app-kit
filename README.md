@@ -27,6 +27,7 @@ func main() { appkit.Main(newApp) }
 | `Welcome` | `string` | page after the login |
 | `Roles` | `[]authperm.Role` | more roles than `authperm.StandardRoles()` |
 | `Uploads` | `[]string` | `"/api/files"`, routes for big files |
+| `Settings` | `[]byte` | none; the file `app.config`, from `go:embed` |
 | `Hide` | `[]string` | none; secret paths, not in the log |
 | `OnDelete` | `func(ctx, authapi.User) error` | none; delete the data of a user |
 | `OnLogin` | `func(*gin.Context, authapi.User)` | none |
@@ -50,7 +51,9 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 - `appkit.New(config Config) (*Kit, error)`, `(k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]string, error)) error`, `Handler() http.Handler`, `Close(ctx) error`
 - `(k *Kit) Bot() (*telegramapi.Module, error)`: the one Telegram bot of the app, `nil` without `TELEGRAM_BOT_TOKEN`; call it before `Start`
 - `(k *Kit) Phone() (*phoneapi.Module, error)`: codes for phone numbers, `nil` without a bot or token; call it before `Start`
-- `appkit.Kit`: `Name`, `DataDir`, `URL`, `Key`, `Router`, `DB`, `Auth`, `Perms`, `Guard`, `Jobs`, `Mail`, `Store`
+- `kit.Settings.Read("file-ui", &config)`: values of `app.config`, before `fileui.New(config)`; the page is `/settings-dev`, see `settings-api`
+- `go run . check`: starts the app once with empty test data, says what is wrong in `app.config` and missing in `.env`
+- `appkit.Kit`: `Name`, `DataDir`, `URL`, `Key`, `Router`, `DB`, `Auth`, `Perms`, `Guard`, `Jobs`, `Mail`, `Settings`, `Store`
 - `appkit.EnvOr(name, fallback) string`, `EnvList(name) []string`, `LoadEnv(path) error`, `Alerts(handler, send) slog.Handler`
 
 ## Environment

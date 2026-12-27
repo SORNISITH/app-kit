@@ -15,6 +15,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -39,6 +40,7 @@ import (
 	jobapi "github.com/SORNISITH/job-api"
 	mailapi "github.com/SORNISITH/mail-api"
 	phoneapi "github.com/SORNISITH/phone-api"
+	settingsapi "github.com/SORNISITH/settings-api"
 	telegramapi "github.com/SORNISITH/telegram-api"
 	"github.com/gin-gonic/gin"
 )
@@ -49,6 +51,7 @@ type Config struct {
 	Welcome      string                                             // "/shop", the page after sign-in
 	Roles        []authperm.Role                                    // more roles than authperm.StandardRoles()
 	Uploads      []string                                           // []string{"/api/files"} (default), routes for big files
+	Settings     []byte                                             // the file app.config, from go:embed
 	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
 	OnDelete     func(ctx context.Context, user authapi.User) error // delete the data of a user
 	OnLogin      func(c *gin.Context, user authapi.User)
@@ -58,22 +61,23 @@ type Config struct {
 
 // Kit [Public]: the connected modules.
 type Kit struct {
-	Name    string
-	DataDir string // "./data", DATA_DIR
-	URL     string // "https://shop.example.com", PUBLIC_BASE_URL
-	Key     []byte // SESSION_KEY
-	Router  *gin.Engine
-	DB      *dbconnector.Connector
-	Auth    *authapi.Module
-	Perms   *authperm.Module
-	Guard   *guardapi.Module
-	Jobs    *jobapi.Module
-	Mail    *mailapi.Module
-	Store   fileapi.Store // S3 with S3_ENDPOINT, else {DataDir}/uploads
-	dsn     string
-	backup  *backupapi.Module
-	bot     *telegramapi.Module
-	phone   *phoneapi.Module
+	Name     string
+	DataDir  string // "./data", DATA_DIR
+	URL      string // "https://shop.example.com", PUBLIC_BASE_URL
+	Key      []byte // SESSION_KEY
+	Router   *gin.Engine
+	DB       *dbconnector.Connector
+	Auth     *authapi.Module
+	Perms    *authperm.Module
+	Guard    *guardapi.Module
+	Jobs     *jobapi.Module
+	Mail     *mailapi.Module
+	Settings *settingsapi.Module // app.config: Settings.Read("file-ui", &config) before fileui.New(config)
+	Store    fileapi.Store       // S3 with S3_ENDPOINT, else {DataDir}/uploads
+	dsn      string
+	backup   *backupapi.Module
+	bot      *telegramapi.Module
+	phone    *phoneapi.Module
 }
 
 // App [Interface]: a finished app; a struct with an embedded *Kit has it.
@@ -82,10 +86,16 @@ type App interface {
 	Close(ctx context.Context) error
 }
 
-// Main [Public]: runs an app until Ctrl+C; "app seed" calls Seed(ctx), "app import x" calls Command(ctx, args), then it stops.
+// Main [Public]: runs an app until Ctrl+C; "app seed" calls Seed(ctx), "app check" finds mistakes in .env and app.config, "app import x" calls Command(ctx, args), then it stops.
 func Main[A App](open func() (A, error)) {
 	if err := LoadEnv(".env"); err != nil {
 		log.Fatalf("read .env: %v", err)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "check" {
+		if err := check(open); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	app, err := open()
 	if err != nil {
@@ -173,12 +183,19 @@ func New(config Config) (*Kit, error) {
 // public [Private]: true for an https address.
 func (k *Kit) public() bool { return strings.HasPrefix(k.URL, "https://") }
 
+// local [Private]: true for an address on this computer.
+func (k *Kit) local() bool {
+	address, err := url.Parse(k.URL)
+	return err == nil && (address.Hostname() == "localhost" || address.Hostname() == "127.0.0.1")
+}
+
 // connect [Private]: starts the modules and mounts the login pages.
 func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) error {
 	db, dialect := k.DB.DB, string(k.DB.Dialect)
 	if err := k.newRouter(config); err != nil {
 		return err
 	}
+	k.Settings = settingsapi.New(settingsapi.Config{Router: k.Router, Built: config.Settings, Dev: k.local()})
 	if config.BeforeLogin != nil {
 		if err := config.BeforeLogin(k); err != nil {
 			return err
@@ -235,6 +252,9 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 
 // Start [Public]: plans the daily backup of the database and the files, and starts the jobs; call it after your own Jobs.Handle and Jobs.Every. more = IDs of files that other modules saved in the Store.
 func (k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]string, error)) error {
+	if err := k.Settings.Init(); err != nil {
+		return err
+	}
 	away, err := offsite()
 	if err != nil {
 		return err
