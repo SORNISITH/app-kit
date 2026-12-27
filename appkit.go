@@ -62,9 +62,10 @@ type Config struct {
 // Kit [Public]: the connected modules.
 type Kit struct {
 	Name     string
-	DataDir  string // "./data", DATA_DIR
-	URL      string // "https://shop.example.com", PUBLIC_BASE_URL
-	Key      []byte // SESSION_KEY
+	DataDir  string   // "./data", DATA_DIR
+	URL      string   // "https://shop.example.com", PUBLIC_BASE_URL
+	Key      []byte   // SESSION_KEY
+	OldKeys  [][]byte // OLD_SESSION_KEYS
 	Router   *gin.Engine
 	DB       *dbconnector.Connector
 	Auth     *authapi.Module
@@ -135,11 +136,20 @@ func Main[A App](open func() (A, error)) {
 	case err = <-failed:
 	case <-stopped.Done():
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
-	defer cancel()
-	if err = errors.Join(err, server.Shutdown(ctx), app.Close(ctx)); err != nil {
+	// Together less than the 10 seconds that Docker waits.
+	if err = errors.Join(err, stopApp(server, app, 5*time.Second, 4*time.Second)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// stopApp [Private]: waits for open pages, then for running jobs; each has its own time.
+func stopApp(server *http.Server, app App, pages, jobs time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), pages)
+	defer cancel()
+	err := server.Shutdown(ctx)
+	ctx, cancel = context.WithTimeout(context.Background(), jobs)
+	defer cancel()
+	return errors.Join(err, app.Close(ctx))
 }
 
 // New [Public]: reads the environment and connects database, email, login, roles and storage.
@@ -158,7 +168,7 @@ func New(config Config) (*Kit, error) {
 	if auth.PublicBaseURL == "" {
 		auth.PublicBaseURL = "http://localhost:8080"
 	}
-	k := &Kit{Name: EnvOr("APP_NAME", config.Name), DataDir: EnvOr("DATA_DIR", "./data"), URL: strings.TrimRight(auth.PublicBaseURL, "/"), Key: auth.SessionKey}
+	k := &Kit{Name: EnvOr("APP_NAME", config.Name), DataDir: EnvOr("DATA_DIR", "./data"), URL: strings.TrimRight(auth.PublicBaseURL, "/"), Key: auth.SessionKey, OldKeys: auth.OldSessionKeys}
 	if k.Mail, err = newMail(k.public()); err != nil {
 		return nil, err
 	}
@@ -228,7 +238,7 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	auth.EnableAccount, auth.EnablePasskeys = true, true
 	auth.OnDelete, auth.OnLogin = config.OnDelete, config.OnLogin
 	k.Auth = authapi.New(auth)
-	k.Jobs = jobapi.New(jobapi.Config{DB: db, Dialect: dialect})
+	k.Jobs = jobapi.New(jobapi.Config{DB: db, Dialect: dialect, Timeout: 30 * time.Minute}) // a big backup needs time
 	k.Perms = authperm.New(authperm.Config{
 		Router: k.Router, Auth: k.Auth, DB: db, Dialect: k.DB.Dialect, VerifyUsers: true,
 		Roles: append(authperm.StandardRoles(), config.Roles...), DefaultRole: authperm.RoleUser, Admins: auth.AdminEmails, AdminRole: authperm.RoleRoot,

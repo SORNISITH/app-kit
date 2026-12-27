@@ -54,7 +54,7 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 - `kit.Settings.Read("file-ui", &config)`: values of `app.config`, before `fileui.New(config)`; the page is `/settings-dev`, see `settings-api`
 - `go run . settings`: every setting for `app.config`: name, value now, explanation; starts with empty test data
 - `go run . check`: starts the app once with empty test data, says what is wrong in `app.config` and missing in `.env`
-- `appkit.Kit`: `Name`, `DataDir`, `URL`, `Key`, `Router`, `DB`, `Auth`, `Perms`, `Guard`, `Jobs`, `Mail`, `Settings`, `Store`
+- `appkit.Kit`: `Name`, `DataDir`, `URL`, `Key`, `OldKeys`, `Router`, `DB`, `Auth`, `Perms`, `Guard`, `Jobs`, `Mail`, `Settings`, `Store`
 - `appkit.EnvOr(name, fallback) string`, `EnvList(name) []string`, `LoadEnv(path) error`, `Alerts(handler, send) slog.Handler`
 
 ## Environment
