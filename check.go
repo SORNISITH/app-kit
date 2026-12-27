@@ -11,6 +11,7 @@ import (
 	"time"
 
 	dbconnector "github.com/SORNISITH/db-connector"
+	settingsapi "github.com/SORNISITH/settings-api"
 	"github.com/gin-gonic/gin"
 )
 
@@ -36,6 +37,19 @@ func check[A App](open func() (A, error)) error {
 		return err
 	}
 	missing := missingOnline()
+	if err := try(open, func(A) error { return nil }); err != nil {
+		return err
+	}
+	fmt.Println("ok: the app starts, app.config is right")
+	if len(missing) > 0 {
+		return errors.New("before you go online, set in .env:\n  " + strings.Join(missing, "\n  "))
+	}
+	fmt.Println("ok: .env is ready to go online")
+	return nil
+}
+
+// try [Private]: starts the app with empty test data, uses it and closes it.
+func try[A App](open func() (A, error), use func(app A) error) error {
 	dir, err := os.MkdirTemp("", "check-")
 	if err != nil {
 		return err
@@ -50,16 +64,22 @@ func check[A App](open func() (A, error)) error {
 	if err != nil {
 		return fmt.Errorf("the app does not start: %w", err)
 	}
-	if err := app.Close(context.Background()); err != nil {
-		return err
-	}
-	fmt.Println("ok: the app starts, app.config is right")
-	if len(missing) > 0 {
-		return errors.New("before you go online, set in .env:\n  " + strings.Join(missing, "\n  "))
-	}
-	fmt.Println("ok: .env is ready to go online")
-	return nil
+	return errors.Join(use(app), app.Close(context.Background()))
 }
+
+// printSettings [Private]: writes every setting that app.config can change.
+func printSettings[A App](open func() (A, error), w io.Writer) error {
+	return try(open, func(app A) error {
+		kit, ok := any(app).(interface{ settings() *settingsapi.Module })
+		if !ok {
+			return errors.New("the app has no *appkit.Kit inside")
+		}
+		return kit.settings().Print(w)
+	})
+}
+
+// settings [Private]: finds the settings in an app with an embedded *Kit.
+func (k *Kit) settings() *settingsapi.Module { return k.Settings }
 
 // databaseAnswers [Private]: connects to the real database and changes nothing; a SQLite file needs no check.
 func databaseAnswers() error {

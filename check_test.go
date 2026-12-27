@@ -1,6 +1,7 @@
 package appkit
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -81,5 +82,26 @@ func TestCheckTouchesNothing(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://a:very-secret@127.0.0.1:1/a?sslmode=disable")
 	if err := check(func() (*Kit, error) { return nil, nil }); err == nil || !strings.Contains(err.Error(), "does not answer") || strings.Contains(err.Error(), "very-secret") {
 		t.Error(err)
+	}
+}
+
+func TestPrintSettings(t *testing.T) {
+	for _, name := range append(outside, "DATA_DIR") {
+		t.Setenv(name, "")
+	}
+	t.Setenv("SESSION_KEY", strings.Repeat("k", 32))
+	t.Setenv("PUBLIC_BASE_URL", "http://localhost:8080")
+	type app struct{ *Kit }
+	var out bytes.Buffer
+	err := printSettings(func() (*app, error) {
+		k, err := New(Config{Name: "Test", Settings: []byte(`{"mine": {"Max": 7}}`)})
+		if err != nil {
+			return nil, err
+		}
+		mine := struct{ Max int }{Max: 3}
+		return &app{k}, k.Settings.Read("mine", &mine)
+	}, &out)
+	if err != nil || !strings.Contains(out.String(), "mine") || !strings.Contains(out.String(), "Max  7") {
+		t.Error(out.String(), err)
 	}
 }

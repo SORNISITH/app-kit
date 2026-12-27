@@ -91,6 +91,12 @@ func Main[A App](open func() (A, error)) {
 	if err := LoadEnv(".env"); err != nil {
 		log.Fatalf("read .env: %v", err)
 	}
+	if len(os.Args) == 2 && os.Args[1] == "settings" {
+		if err := printSettings(open, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "check" {
 		if err := check(open); err != nil {
 			log.Fatal(err)

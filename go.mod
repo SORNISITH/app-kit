@@ -39,7 +39,7 @@ require (
 	github.com/SORNISITH/job-api v0.1.0
 	github.com/SORNISITH/mail-api v0.3.0
 	github.com/SORNISITH/phone-api v0.1.3
-	github.com/SORNISITH/settings-api v0.2.0
+	github.com/SORNISITH/settings-api v0.3.0
 	github.com/SORNISITH/telegram-api v0.1.1
 	github.com/gin-gonic/gin v1.12.0
 )
