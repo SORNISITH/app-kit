@@ -49,6 +49,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/SORNISITH/db-table v0.3.0 // indirect
 	github.com/SORNISITH/file-ui v0.2.2 // indirect
+	github.com/SORNISITH/kit v0.2.0 // indirect
 	github.com/a-h/templ v0.3.1100 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
 	github.com/bytedance/gopkg v0.1.3 // indirect
@@ -116,3 +117,5 @@ replace github.com/SORNISITH/phone-api => ../phone-api
 replace github.com/SORNISITH/telegram-api => ../telegram-api
 
 replace github.com/SORNISITH/settings-api => ../settings-api
+
+replace github.com/SORNISITH/kit => ../kit
