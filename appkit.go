@@ -39,6 +39,7 @@ import (
 	guardapi "github.com/SORNISITH/guard-api"
 	jobapi "github.com/SORNISITH/job-api"
 	mailapi "github.com/SORNISITH/mail-api"
+	monitorapi "github.com/SORNISITH/monitor-api"
 	phoneapi "github.com/SORNISITH/phone-api"
 	settingsapi "github.com/SORNISITH/settings-api"
 	telegramapi "github.com/SORNISITH/telegram-api"
@@ -51,6 +52,8 @@ type Config struct {
 	Welcome      string                                             // "/shop", the page after sign-in
 	Roles        []authperm.Role                                    // more roles than authperm.StandardRoles()
 	Uploads      []string                                           // []string{"/api/files"} (default), routes for big files
+	Scripts      []string                                           // []string{"https://example.com"}: other websites whose scripts may run
+	Monitor      bool                                               // true: errors and slow pages on /admin/monitor, for the people of /admin/roles
 	Settings     []byte                                             // the file app.config, from go:embed
 	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
 	OnDelete     func(ctx context.Context, user authapi.User) error // delete the data of a user
@@ -79,6 +82,7 @@ type Kit struct {
 	backup   *backupapi.Module
 	bot      *telegramapi.Module
 	phone    *phoneapi.Module
+	monitor  *monitorapi.Module
 }
 
 // App [Interface]: a finished app; a struct with an embedded *Kit has it.
@@ -258,6 +262,14 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 			return err
 		}
 	}
+	if config.Monitor {
+		monitor := monitorapi.New(monitorapi.Config{Router: k.Router, DB: db, Dialect: dialect, Admin: k.Perms.Require("perm", authperm.ActManage)})
+		if err := monitor.Init(); err != nil {
+			return err
+		}
+		k.monitor = monitor
+		slog.SetDefault(slog.New(monitor.Logs(slog.Default().Handler())))
+	}
 	if err := k.Perms.InitContext(ctx); err != nil {
 		return err
 	}
@@ -320,6 +332,9 @@ func (k *Kit) Close(ctx context.Context) error {
 	if k.bot != nil {
 		k.bot.Close()
 	}
+	if k.monitor != nil {
+		err = errors.Join(err, k.monitor.Close(ctx))
+	}
 	return errors.Join(err, k.DB.Close())
 }
 
@@ -344,6 +359,7 @@ func (k *Kit) newRouter(config Config) error {
 	}))
 	// A page can load many images, and phones share one address.
 	k.Guard = guardapi.New(guardapi.Config{Router: k.Router, DB: k.DB.DB, Dialect: string(k.DB.Dialect), PerMinute: 1500, Burst: 500, HTTPS: k.public(),
+		Scripts: append([]string{"'self'"}, config.Scripts...),
 		MaxBody: 1 << 20, Uploads: config.Uploads, BlockAfter: 300, OnBlock: func(_ *gin.Context, key string) { slog.Warn("visitor blocked for 10 minutes", "visitor", key) }})
 	if err := k.Guard.Init(); err != nil {
 		return err

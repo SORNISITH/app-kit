@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,10 @@ func TestKit(t *testing.T) {
 		if w := call(k, "GET", path, ""); w.Code != want {
 			t.Error(path, w.Code)
 		}
+	}
+	w := call(k, "GET", "/login", "")
+	if policy := w.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "script-src 'self'") || regexp.MustCompile(`<script[^>]*>\s*[^<\s]|\son\w+=`).MatchString(w.Body.String()) {
+		t.Error("a script in the HTML does not run: ", policy, w.Body)
 	}
 	if err := k.backup.Run(t.Context()); err != nil {
 		t.Fatal(err)
@@ -199,5 +204,23 @@ func TestBackupAway(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("nothing was sent")
+	}
+}
+
+func TestMonitor(t *testing.T) {
+	before := slog.Default()
+	defer slog.SetDefault(before)
+	k := open(t, nil, Config{Monitor: true})
+	k.Router.GET("/slow", func(c *gin.Context) { slog.Error("payment failed"); c.Status(500) })
+	call(k, "GET", "/slow", "")
+	if code := call(k, "GET", "/admin/monitor", "").Code; code != 401 && code != 403 {
+		t.Errorf("a guest gets %d", code)
+	}
+	report, err := k.monitor.Report(t.Context(), 7)
+	if err != nil || report.Failed != 1 || len(report.Problems) != 1 || report.Problems[0].Message != "payment failed" {
+		t.Errorf("report %+v, %v", report, err)
+	}
+	if code := call(open(t, nil, Config{}), "GET", "/admin/monitor", "").Code; code != 404 {
+		t.Errorf("without Monitor: %d", code)
 	}
 }
