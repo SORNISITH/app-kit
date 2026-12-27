@@ -235,12 +235,16 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 
 // Start [Public]: plans the daily backup of the database and the files, and starts the jobs; call it after your own Jobs.Handle and Jobs.Every. more = IDs of files that other modules saved in the Store.
 func (k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]string, error)) error {
+	away, err := offsite()
+	if err != nil {
+		return err
+	}
 	dir := EnvOr("BACKUP_DIR", "")
-	if dir == "" && k.DB.Dialect == dbconnector.SQLite {
+	if dir == "" && (away != nil || k.DB.Dialect == dbconnector.SQLite) {
 		dir = filepath.Join(k.DataDir, "backups")
 	}
 	if dir != "" {
-		config := backupapi.Config{DB: k.DB.DB, Dialect: string(k.DB.Dialect), DSN: k.dsn, Dir: dir}
+		config := backupapi.Config{DB: k.DB.DB, Dialect: string(k.DB.Dialect), DSN: k.dsn, Dir: dir, Offsite: away, Password: EnvOr("BACKUP_PASSWORD", "")}
 		if disk, ok := k.Store.(fileapi.Disk); ok {
 			config.Files = []string{disk.Dir}
 		} else if files != nil {
@@ -261,6 +265,9 @@ func (k *Kit) Start(files *fileapi.Module, more ...func(ctx context.Context) ([]
 			return err
 		}
 		k.Jobs.Every("backup", 24*time.Hour, k.backup.Run)
+		if away != nil {
+			k.Jobs.Every("backup away", time.Hour, k.backup.Send)
+		}
 	}
 	return k.Jobs.Init()
 }
@@ -414,6 +421,22 @@ func (k *Kit) storage(ctx context.Context) (fileapi.Store, error) {
 		if err := s3.CreateBucket(ctx); err != nil {
 			return nil, fmt.Errorf("storage (run: make services): %w", err)
 		}
+	}
+	return s3, nil
+}
+
+// offsite [Private]: the storage for copies of the backups from BACKUP_S3_*, nil = off.
+func offsite() (backupapi.Store, error) {
+	endpoint := EnvOr("BACKUP_S3_ENDPOINT", "")
+	if endpoint == "" {
+		return nil, nil
+	}
+	s3 := fileapi.S3{Endpoint: endpoint, Region: EnvOr("BACKUP_S3_REGION", ""), Bucket: EnvOr("BACKUP_S3_BUCKET", ""), AccessKey: EnvOr("BACKUP_S3_ACCESS_KEY", ""), SecretKey: EnvOr("BACKUP_S3_SECRET_KEY", "")}
+	if err := s3.Check(); err != nil {
+		return nil, fmt.Errorf("BACKUP_S3_*: %w", err)
+	}
+	if s3.Endpoint == EnvOr("S3_ENDPOINT", "") && s3.Bucket == EnvOr("S3_BUCKET", "") {
+		return nil, errors.New("BACKUP_S3_* is the storage of the images, use another place")
 	}
 	return s3, nil
 }

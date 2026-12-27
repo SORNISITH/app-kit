@@ -65,6 +65,8 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 | `ADMIN_EMAILS` `ADMIN_PASSWORD` | owner account | none |
 | `SMTP_*` / `ALERT_EMAIL` | email server / gets app errors | log only / off |
 | `BACKUP_DIR` | daily copy of database and images, newest 7 | `backups` in `DATA_DIR` with SQLite, else off |
+| `BACKUP_S3_ENDPOINT` `BACKUP_S3_REGION` `BACKUP_S3_BUCKET` `BACKUP_S3_ACCESS_KEY` `BACKUP_S3_SECRET_KEY` | every hour: new backups, encrypted, also to this storage; take another company than your server | off |
+| `BACKUP_PASSWORD` | encrypts them, 20+ characters: `openssl rand -hex 24`; keep it in a password manager | required with `BACKUP_S3_*` |
 | `PHONE_LOGIN` `PHONE_COUNTRY` | `true` = login by phone number / country code | off / `855` |
 | `TELEGRAM_BOT_TOKEN` | free login by phone, see `phone-api` | off |
 | `TELEGRAM_BOT_USERNAME` | with the token: Telegram login button, `my_shop_bot`; a name that cannot be right is looked up at Telegram | off |

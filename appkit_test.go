@@ -21,7 +21,7 @@ func open(t *testing.T, more map[string]string, config Config) *Kit {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
-	env := map[string]string{"DATA_DIR": dir, "SESSION_KEY": strings.Repeat("k", 32), "ADMIN_EMAILS": "root@example.com", "ADMIN_PASSWORD": "password1", "DATABASE_URL": "", "S3_ENDPOINT": "", "SMTP_HOST": "", "PUBLIC_BASE_URL": "", "ALERT_EMAIL": "", "BACKUP_DIR": "", "PHONE_LOGIN": "", "HUMAN_CHECK": ""}
+	env := map[string]string{"DATA_DIR": dir, "SESSION_KEY": strings.Repeat("k", 32), "ADMIN_EMAILS": "root@example.com", "ADMIN_PASSWORD": "password1", "DATABASE_URL": "", "S3_ENDPOINT": "", "SMTP_HOST": "", "PUBLIC_BASE_URL": "", "ALERT_EMAIL": "", "BACKUP_DIR": "", "BACKUP_S3_ENDPOINT": "", "PHONE_LOGIN": "", "HUMAN_CHECK": ""}
 	for name, value := range more {
 		env[name] = value
 	}
@@ -169,4 +169,35 @@ func TestBotName(t *testing.T) {
 	check("", "")
 	answer = `{"ok":false,"error_code":401,"description":"Unauthorized"}`
 	check("My shop", "")
+}
+
+func TestBackupAway(t *testing.T) {
+	sent := make(chan string, 10)
+	cloud := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.HasPrefix(string(body), "Salted__") {
+			sent <- r.Method + " " + r.URL.Path
+		}
+	}))
+	defer cloud.Close()
+	env := map[string]string{"BACKUP_S3_ENDPOINT": cloud.URL, "BACKUP_S3_BUCKET": "copies", "BACKUP_S3_ACCESS_KEY": "a", "BACKUP_S3_SECRET_KEY": "b", "BACKUP_PASSWORD": "short"}
+	if open(t, env, Config{}).Start(nil) == nil {
+		t.Fatal("a short password is fine")
+	}
+	env["BACKUP_PASSWORD"] = strings.Repeat("secret", 4)
+	k := open(t, env, Config{})
+	if err := k.Start(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(k.backup.Run(t.Context()), k.backup.Send(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sent:
+		if !strings.HasPrefix(got, "PUT /copies/app-") || !strings.HasSuffix(got, ".db.gz.enc") {
+			t.Fatal(got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing was sent")
+	}
 }
