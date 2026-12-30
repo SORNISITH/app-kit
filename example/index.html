@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>app-kit example</title>
+<style>
+html,body{height:100%;margin:0;font:16px/1.5 var(--nz-font,system-ui,sans-serif);background:var(--nz-bg,#f2f2f2);color:var(--nz-text,#222)}
+body{display:flex;flex-direction:column}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.6rem 1rem;background:var(--nz-panel,#fff);border-bottom:var(--nz-border,1px solid #ccc)}
+.bar h1{font-size:1rem;margin:0}
+.nav{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;padding:.3rem .6rem;border:1px solid var(--nz-line,#ccc);background:var(--nz-panel,#fff);color:var(--nz-text,#222);border-radius:var(--nz-round,0);cursor:pointer}
+.meta{padding:.4rem 1rem;font-size:.9rem;color:var(--nz-muted,#636363);background:var(--nz-panel,#fff);border-bottom:var(--nz-border,1px solid #ccc)}
+iframe{flex:1;width:100%;border:0;background:var(--nz-bg,#f2f2f2)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>app-kit ({{.Name}} · {{.Dialect}} :memory:)</h1>
+  <div class="nav">
+    <button type="button" data-open="/login">Login</button>
+    <button type="button" data-open="/register">Register</button>
+    <button type="button" data-open="/admin/roles">Roles</button>
+    <button type="button" data-open="/admin/monitor">Monitor</button>
+    <button type="button" data-open="/settings-dev">Settings</button>
+    <button type="button" data-open="/healthz">Healthz</button>
+    <label>Theme <select id="theme"><option value="">Default</option>{{range .Themes}}<option value="{{.Name}}" {{if eq .Name $.Theme.Name}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  </div>
+</div>
+<div class="meta">Demo admin: admin@example.com / demo-password-1234 · URL: {{.URL}}</div>
+<iframe id="view" src="/login" title="app-kit page"></iframe>
+<script src="/demo.js"></script>
+</body>
+</html>
