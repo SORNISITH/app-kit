@@ -1,5 +1,7 @@
 # app-kit: The start of every app template
 
+**[Example](https://sornisith.github.io/example/app-kit)**
+
 Connects database, login, roles, email, jobs, image storage, limits, error alerts and the daily backup. The settings come from `.env`. The app templates use it, your app has only its own code.
 
 ## Configuration
