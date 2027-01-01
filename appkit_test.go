@@ -22,7 +22,7 @@ func open(t *testing.T, more map[string]string, config Config) *Kit {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
-	env := map[string]string{"DATA_DIR": dir, "SESSION_KEY": strings.Repeat("k", 32), "ADMIN_EMAILS": "root@example.com", "ADMIN_PASSWORD": "password1", "DATABASE_URL": "", "S3_ENDPOINT": "", "SMTP_HOST": "", "PUBLIC_BASE_URL": "", "ALERT_EMAIL": "", "BACKUP_DIR": "", "BACKUP_S3_ENDPOINT": "", "PHONE_LOGIN": "", "HUMAN_CHECK": ""}
+	env := map[string]string{"DATA_DIR": dir, "SESSION_KEY": strings.Repeat("k", 32), "ADMIN_EMAILS": "root@example.com", "ADMIN_PASSWORD": "password1", "DATABASE_URL": "", "S3_ENDPOINT": "", "SMTP_HOST": "", "PUBLIC_BASE_URL": "", "ALERT_EMAIL": "", "BACKUP_DIR": "", "BACKUP_S3_ENDPOINT": "", "PHONE_LOGIN": "", "HUMAN_CHECK": "", "SHARED_LIMITS": ""}
 	for name, value := range more {
 		env[name] = value
 	}
@@ -110,7 +110,7 @@ func TestOneAddress(t *testing.T) {
 }
 
 func TestHumanCheckAndPhone(t *testing.T) {
-	k := open(t, map[string]string{"HUMAN_CHECK": "true", "PHONE_LOGIN": "true", "TELEGRAM_GATEWAY_TOKEN": "test"}, Config{})
+	k := open(t, map[string]string{"HUMAN_CHECK": "true", "SHARED_LIMITS": "true", "PHONE_LOGIN": "true", "TELEGRAM_GATEWAY_TOKEN": "test"}, Config{})
 	if w := call(k, "POST", "/api/register", "email=a@example.com&username=a&password=password1"); w.Code != 403 {
 		t.Error("a robot can sign up: ", w.Code)
 	}

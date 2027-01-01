@@ -367,7 +367,7 @@ func (k *Kit) newRouter(config Config) error {
 		c.AbortWithStatus(http.StatusInternalServerError)
 	}))
 	// A page can load many images, and phones share one address.
-	k.Guard = guardapi.New(guardapi.Config{Router: k.Router, DB: k.DB.DB, Dialect: string(k.DB.Dialect), PerMinute: 1500, Burst: 500, HTTPS: k.public(),
+	k.Guard = guardapi.New(guardapi.Config{Shared: EnvOr("SHARED_LIMITS", "") == "true", Router: k.Router, DB: k.DB.DB, Dialect: string(k.DB.Dialect), PerMinute: 1500, Burst: 500, HTTPS: k.public(),
 		Scripts: append([]string{"'self'"}, config.Scripts...),
 		MaxBody: 1 << 20, Uploads: config.Uploads, BlockAfter: 300, OnBlock: func(_ *gin.Context, key string) { slog.Warn("visitor blocked for 10 minutes", "visitor", key) }})
 	if err := k.Guard.Init(); err != nil {

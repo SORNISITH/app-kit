@@ -82,6 +82,7 @@ err = kit.Start(files) // the images go into the daily backup; kit.Start(files, 
 | `TELEGRAM_BOT_USERNAME` | with the token: Telegram login button, `my_shop_bot`; a name that cannot be right is looked up at Telegram | off |
 | `TELEGRAM_GATEWAY_TOKEN` `WHATSAPP_TOKEN` `WHATSAPP_PHONE_ID` `WHATSAPP_TEMPLATE` `WHATSAPP_LANG` | paid codes | off |
 | `HUMAN_CHECK` | the browser solves a small task before sign-up | `true` with `https` |
+| `SHARED_LIMITS` | `true` = request limits and blocks count on all servers together, for an app on more than one server | off |
 | `TRUSTED_PROXIES` | addresses of your proxy | none |
 
 ## Limits
