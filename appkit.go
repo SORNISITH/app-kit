@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"log/slog"
 	"net/http"
@@ -60,8 +61,9 @@ type Config struct {
 	Hide         []string                                           // []string{"/i/"}: secret paths, not in the log
 	OnDelete     func(ctx context.Context, user authapi.User) error // delete the data of a user
 	OnLogin      func(c *gin.Context, user authapi.User)
-	BeforeLogin  func(kit *Kit) error // middleware for all pages, like themeui; only Router and DB are ready
-	BeforeRoutes func(kit *Kit) error // middleware for all routes after the login pages
+	LoginHeader  func(c *gin.Context) template.HTML // the navigation of your app on the login pages
+	BeforeLogin  func(kit *Kit) error               // middleware for all pages, like themeui; only Router and DB are ready
+	BeforeRoutes func(kit *Kit) error               // middleware for all routes after the login pages
 }
 
 // Kit [Public]: the connected modules.
@@ -243,7 +245,7 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	theme := EnvOr("THEME", "light")
 	auth.Router = k.Router
 	auth.Database = sqlstore.New(sqlstore.Config{DB: db, Dialect: sqlstore.Dialect(k.DB.Dialect)})
-	auth.UI = authui.New(authui.Config{Style: authui.Style{Theme: theme, Scale: 1}})
+	auth.UI = authui.New(authui.Config{Header: config.LoginHeader, Style: authui.Style{Theme: theme, Scale: 1}})
 	auth.ResetNotifier, auth.ConfirmNotifier = authMail{k.Mail}, authMail{k.Mail}
 	auth.EnableAccount, auth.EnablePasskeys, auth.NoSignUp = true, k.public() || k.local(), config.NoSignUp // browsers refuse passkeys on http://192.168.1.5
 	auth.OnDelete, auth.OnLogin = config.OnDelete, config.OnLogin

@@ -36,6 +36,7 @@ func main() { appkit.Main(newApp) }
 | `Hide` | `[]string` | none; secret paths, not in the log |
 | `OnDelete` | `func(ctx, authapi.User) error` | none; delete the data of a user |
 | `OnLogin` | `func(*gin.Context, authapi.User)` | none |
+| `LoginHeader` | `func(c *gin.Context) template.HTML` | none; the navigation of your app on the login pages |
 | `BeforeLogin` | `func(*Kit) error` | none; middleware for all pages, like `themeui`; only `Router` and `DB` are ready |
 | `BeforeRoutes` | `func(*Kit) error` | none; middleware for all routes after the login pages |
 

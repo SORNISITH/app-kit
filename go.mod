@@ -6,7 +6,7 @@ require (
 	github.com/SORNISITH/auth-api v0.7.1
 	github.com/SORNISITH/auth-perm v0.4.2
 	github.com/SORNISITH/auth-perm-ui v0.3.3
-	github.com/SORNISITH/auth-ui v0.5.1
+	github.com/SORNISITH/auth-ui v0.6.0
 	github.com/SORNISITH/backup-api v0.4.1
 	github.com/SORNISITH/db-connector v0.2.0
 	github.com/SORNISITH/dev-ui v0.2.0
