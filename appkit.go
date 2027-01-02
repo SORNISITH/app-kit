@@ -245,7 +245,7 @@ func (k *Kit) connect(ctx context.Context, config Config, auth authapi.Config) e
 	auth.Database = sqlstore.New(sqlstore.Config{DB: db, Dialect: sqlstore.Dialect(k.DB.Dialect)})
 	auth.UI = authui.New(authui.Config{Style: authui.Style{Theme: theme, Scale: 1}})
 	auth.ResetNotifier, auth.ConfirmNotifier = authMail{k.Mail}, authMail{k.Mail}
-	auth.EnableAccount, auth.EnablePasskeys, auth.NoSignUp = true, true, config.NoSignUp
+	auth.EnableAccount, auth.EnablePasskeys, auth.NoSignUp = true, k.public() || k.local(), config.NoSignUp // browsers refuse passkeys on http://192.168.1.5
 	auth.OnDelete, auth.OnLogin = config.OnDelete, config.OnLogin
 	k.Auth = authapi.New(auth)
 	k.Jobs = jobapi.New(jobapi.Config{DB: db, Dialect: dialect, Timeout: 30 * time.Minute}) // a big backup needs time
@@ -366,6 +366,7 @@ func (k *Kit) newRouter(config Config) error {
 		slog.Error("panic", "path", c.FullPath(), "error", err, "stack", string(debug.Stack()))
 		c.AbortWithStatus(http.StatusInternalServerError)
 	}))
+	k.Router.Use(compress)
 	// A page can load many images, and phones share one address.
 	k.Guard = guardapi.New(guardapi.Config{Shared: EnvOr("SHARED_LIMITS", "") == "true", Router: k.Router, DB: k.DB.DB, Dialect: string(k.DB.Dialect), PerMinute: 1500, Burst: 500, HTTPS: k.public(),
 		Scripts: append([]string{"'self'"}, config.Scripts...),
@@ -385,12 +386,13 @@ func (k *Kit) newRouter(config Config) error {
 	return nil
 }
 
-// oneAddress [Private]: sends 127.0.0.1 to localhost, or back, as in PUBLIC_BASE_URL; sign-in works on one address only.
+// oneAddress [Private]: sends localhost and 127.0.0.1 to the address in PUBLIC_BASE_URL; sign-in works on one address only.
 func (k *Kit) oneAddress() gin.HandlerFunc {
 	_, host, _ := strings.Cut(k.URL, "://")
-	other := strings.NewReplacer("127.0.0.1", "localhost", "localhost", "127.0.0.1").Replace(host)
+	_, port, _ := strings.Cut(host, ":")
 	return func(c *gin.Context) {
-		if other != host && c.Request.Host == other && c.Request.Method == http.MethodGet {
+		name, at, _ := strings.Cut(c.Request.Host, ":")
+		if !k.public() && c.Request.Host != host && at == port && (name == "localhost" || name == "127.0.0.1") && c.Request.Method == http.MethodGet {
 			c.Redirect(http.StatusFound, k.URL+c.Request.URL.RequestURI())
 			c.Abort()
 		}

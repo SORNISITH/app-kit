@@ -109,6 +109,20 @@ func TestOneAddress(t *testing.T) {
 	}
 }
 
+func TestPhoneOnTheSameWifi(t *testing.T) {
+	k := open(t, map[string]string{"PUBLIC_BASE_URL": "http://192.168.1.5:8090"}, Config{Name: "Shop", Welcome: "/shop"})
+	for url, want := range map[string]string{"http://localhost:8090/login?a=1": "http://192.168.1.5:8090/login?a=1", "http://192.168.1.5:8090/login": ""} {
+		w := httptest.NewRecorder()
+		k.Router.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+		if got := w.Header().Get("Location"); got != want {
+			t.Error(url, w.Code, got)
+		}
+	}
+	if k.Auth.EnablePasskeys || k.local() {
+		t.Error("passkeys or developer pages are on")
+	}
+}
+
 func TestHumanCheckAndPhone(t *testing.T) {
 	k := open(t, map[string]string{"HUMAN_CHECK": "true", "SHARED_LIMITS": "true", "PHONE_LOGIN": "true", "TELEGRAM_GATEWAY_TOKEN": "test"}, Config{})
 	if w := call(k, "POST", "/api/register", "email=a@example.com&username=a&password=password1"); w.Code != 403 {
